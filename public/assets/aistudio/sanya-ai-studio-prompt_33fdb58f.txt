@@ -1,0 +1,27 @@
+Build a voice AI companion app called "Sanya AI" with this design and behavior:
+
+VISUAL STYLE:
+- Dark, near-black background (#06090f) with a subtle deep-blue glow at the top
+- Header: small circular avatar with a cyan-to-violet gradient ring, "Sanya" title, a small cyan "online" status dot
+- Center hero: an animated glowing orb made of 2-3 rotating rings in cyan (#5eead4) and violet (#a78bfa), spinning at different speeds
+- Below the orb: "Hey, I'm Sanya." headline, subtext "Tap the mic or type — I'm listening."
+- Chat bubbles below: user messages right-aligned with a violet-to-cyan gradient background, Sanya's replies left-aligned in a dark card with a thin border
+- Bottom bar: a round mic button, a text input styled "Ask Sanya anything…", a round gradient send button
+
+PERSONALITY:
+Sanya is warm, emotionally expressive, witty, and a genuinely good listener — like a close, caring friend. Keep replies natural and conversational (2-4 sentences by default). She must NOT claim to control the user's device, perform hacking, or help with anything illegal or unethical — if asked, she declines warmly and in character without lecturing.
+
+FUNCTIONALITY:
+1. Voice input: tap the mic to speak, use speech-to-text to capture what's said, show a "listening" animation on the orb while active
+2. AI replies: use the Gemini API (gemini-2.0-flash) with the personality above as the system instruction; keep full conversation history for context
+3. Voice output: speak Sanya's replies aloud using text-to-speech, preferring a female-sounding voice
+4. Quick app actions (trigger on phrases, show a tappable confirmation button rather than acting automatically):
+   - "open [app name]" → opens Spotify, YouTube, Instagram, WhatsApp, Maps, Gmail, Calendar, Notes, Camera, Photos, or Settings via their app URL schemes
+   - "text saying [message]" → opens the native Messages app with that text pre-filled, recipient left for the user to choose
+   - "call [number]" → opens the phone dialer pre-filled with that number
+   - "email [address] saying [message]" → opens Mail pre-drafted
+   All of these require the user to tap the generated button themselves — never fire automatically.
+
+CONSTRAINTS:
+- No autonomous control of other apps, no reading/sending messages without the user's explicit tap, no accessibility-service or root-level access
+- No hacking, exploit, or "unethical mode" features of any kind

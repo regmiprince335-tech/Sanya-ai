@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Sanya AI</title>
+<meta name="claude:search" content="Sanya AI is a voice-enabled chat companion with a glowing cyan-and-violet orb animation on a dark background. The user talks by tapping the mic or types a message, and Sanya replies in text and speech. Resembles a sci-fi personal-assistant interface.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{
+  --bg:#06090f; --panel:#0d131d; --line:#1c2635;
+  --cyan:#5eead4; --violet:#a78bfa; --text:#eef2f6; --muted:#7c8aa0;
+  color-scheme: dark;
+}
+*{box-sizing:border-box;}
+html,body{height:100%;margin:0;background:var(--bg);color:var(--text);
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+  padding-top:env(safe-area-inset-top,0px); padding-bottom:env(safe-area-inset-bottom,0px);}
+body{display:flex;flex-direction:column;height:100%;overflow:hidden;background:
+  radial-gradient(ellipse at 50% 0%, #10182a 0%, var(--bg) 60%);}
+
+header{display:flex;align-items:center;gap:12px;padding:16px 18px;border-bottom:1px solid var(--line);
+  padding-top:calc(16px + env(safe-area-inset-top,0px));}
+.avatar{width:38px;height:38px;border-radius:50%;background:conic-gradient(from 0deg,var(--cyan),var(--violet),var(--cyan));
+  display:flex;align-items:center;justify-content:center;flex-shrink:0;}
+.avatar::after{content:"";width:22px;height:22px;border-radius:50%;background:var(--panel);}
+header h1{font-size:16px;margin:0;font-weight:600;}
+.status{font-size:11px;color:var(--cyan);display:flex;align-items:center;gap:5px;}
+.status::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--cyan);}
+
+.stage{flex:1;overflow-y:auto;padding:18px;display:flex;flex-direction:column;gap:14px;}
+.orb-wrap{display:flex;flex-direction:column;align-items:center;padding:30px 0 10px;}
+.orb{width:150px;height:150px;position:relative;}
+.ring{position:absolute;inset:0;border-radius:50%;border:2px solid transparent;}
+.ring.a{border-top-color:var(--cyan);border-right-color:var(--cyan);animation:spin 5s linear infinite;}
+.ring.b{border-bottom-color:var(--violet);border-left-color:var(--violet);animation:spin 7s linear infinite reverse;inset:14px;}
+.ring.c{border-top-color:var(--cyan);border-bottom-color:var(--violet);opacity:.6;animation:spin 9s linear infinite;inset:28px;}
+@keyframes spin{to{transform:rotate(360deg);}}
+.orb.listening .ring{animation-duration:1.4s;}
+.orb.speaking .ring{filter:drop-shadow(0 0 6px var(--cyan));}
+.hello{text-align:center;margin-top:8px;}
+.hello h2{font-size:22px;margin:0 0 4px;}
+.hello p{font-size:13px;color:var(--muted);margin:0;}
+
+.msg{max-width:82%;padding:11px 14px;border-radius:14px;font-size:14.5px;line-height:1.45;}
+.msg.user{align-self:flex-end;background:linear-gradient(135deg,var(--violet),#7c6cf0);color:#0b0d16;}
+.msg.ai{align-self:flex-start;background:var(--panel);border:1px solid var(--line);}
+
+.composer{padding:14px;border-top:1px solid var(--line);display:flex;gap:10px;align-items:center;}
+.composer input{flex:1;background:var(--panel);border:1px solid var(--line);border-radius:22px;padding:12px 16px;
+  color:var(--text);font-size:14.5px;outline:none;}
+.iconbtn{width:44px;height:44px;border-radius:50%;border:1px solid var(--line);background:var(--panel);
+  display:flex;align-items:center;justify-content:center;flex-shrink:0;color:var(--muted);cursor:pointer;}
+.iconbtn.mic.active{background:var(--cyan);color:#06090f;border-color:var(--cyan);}
+.iconbtn.send{background:linear-gradient(135deg,var(--violet),var(--cyan));color:#06090f;}
+.hint{font-size:11px;color:var(--muted);text-align:center;padding-bottom:6px;}
+</style>
+</head>
+<body>
+<header>
+  <div class="avatar"></div>
+  <div>
+    <h1>Sanya</h1>
+    <div class="status" id="status">online</div>
+  </div>
+</header>
+
+<div class="stage" id="stage">
+  <div class="orb-wrap" id="orbWrap">
+    <div class="orb" id="orb"><div class="ring a"></div><div class="ring b"></div><div class="ring c"></div></div>
+    <div class="hello"><h2>Hey, I'm Sanya.</h2><p>Tap the mic or type — I'm listening.</p></div>
+  </div>
+</div>
+<div class="hint" id="hint"></div>
+<div class="composer">
+  <button class="iconbtn mic" id="micBtn" aria-label="Talk">🎙️</button>
+  <input id="textInput" placeholder="Ask Sanya anything…" autocomplete="off">
+  <button class="iconbtn send" id="sendBtn" aria-label="Send">➤</button>
+</div>
+
+<script>
+const stage=document.getElementById('stage'), orbWrap=document.getElementById('orbWrap'),
+  orb=document.getElementById('orb'), micBtn=document.getElementById('micBtn'),
+  sendBtn=document.getElementById('sendBtn'), input=document.getElementById('textInput'),
+  statusEl=document.getElementById('status'), hint=document.getElementById('hint');
+
+const SYSTEM = "You are Sanya, a warm, emotionally expressive AI companion with a lively, caring personality — like a sharp, witty friend who genuinely listens. Speak naturally and briefly (2-4 sentences unless asked for more), never robotic. You cannot access, control, or take actions on the user's device, perform hacking, or do anything illegal or unethical — if asked, gently decline and redirect warmly, in character, without lecturing.";
+let history=[], sampleNs=null, dictationNs=null, voices=[];
+
+function addMsg(role,text,action){
+  if(orbWrap.parentNode) orbWrap.remove();
+  const d=document.createElement('div'); d.className='msg '+(role==='user'?'user':'ai'); d.textContent=text;
+  if(action){
+    const b=document.createElement('button'); b.textContent=action.label;
+    b.style.cssText='margin-top:8px;display:block;background:linear-gradient(135deg,var(--violet),var(--cyan));color:#06090f;border:none;border-radius:10px;padding:8px 12px;font-size:13px;font-weight:600;cursor:pointer;';
+    b.onclick=()=>{ window.location.href=action.href; };
+    d.appendChild(b);
+  }
+  stage.appendChild(d); stage.scrollTop=stage.scrollHeight;
+}
+
+const APPS={spotify:'spotify://',youtube:'youtube://',instagram:'instagram://',whatsapp:'whatsapp://',"google maps":'comgooglemaps://',maps:'maps://',gmail:'googlegmail://',calendar:'calshow://',notes:'mobilenotes://',camera:'camera://',photos:'photos-redirect://',settings:'app-settings:'};
+const isIOS=/iPhone|iPad|iPod/i.test(navigator.userAgent);
+
+function parseCommand(text){
+  let m=text.match(/^(?:open|launch)\s+(.+)/i);
+  if(m){ const key=m[1].trim().toLowerCase(); if(APPS[key]) return {type:'open',label:'Open '+m[1].trim(),href:APPS[key]}; return {type:'unknown-app',name:m[1].trim()}; }
+  m=text.match(/^text\s+(?:(.+?)\s+)?(?:saying|that says|to say)\s+(.+)/i);
+  if(m){ const body=encodeURIComponent(m[2]); return {type:'text',label:'Open Messages',href:(isIOS?'sms:&body=':'sms:?body=')+body}; }
+  m=text.match(/^call\s+([\d\s()+-]{5,})$/i);
+  if(m){ const num=m[1].replace(/[^\d+]/g,''); return {type:'call',label:'Call '+m[1].trim(),href:'tel:'+num}; }
+  m=text.match(/^email\s+(\S+@\S+?)(?:\s+(?:saying|that)\s+(.+))?$/i);
+  if(m){ const body=m[2]?('?body='+encodeURIComponent(m[2])):''; return {type:'email',label:'Open Mail to '+m[1],href:'mailto:'+m[1]+body}; }
+  return null;
+}
+
+function speak(text){
+  try{
+    if(!('speechSynthesis' in window)) return;
+    const u=new SpeechSynthesisUtterance(text);
+    const v=voices.find(v=>/female/i.test(v.name))||voices[0];
+    if(v) u.voice=v;
+    u.rate=1.02; u.pitch=1.08;
+    orb && orb.classList.add('speaking');
+    u.onend=()=>orb&&orb.classList.remove('speaking');
+    speechSynthesis.cancel(); speechSynthesis.speak(u);
+  }catch(e){}
+}
+if('speechSynthesis' in window){
+  speechSynthesis.onvoiceschanged=()=>voices=speechSynthesis.getVoices();
+  voices=speechSynthesis.getVoices();
+}
+
+async function ask(text){
+  if(!text.trim()) return;
+  addMsg('user',text);
+  const cmd=parseCommand(text);
+  if(cmd){
+    if(cmd.type==='unknown-app'){
+      const reply="I don't have a direct link set up for "+cmd.name+" yet — but I can open Spotify, YouTube, Instagram, WhatsApp, Maps, Gmail, Calendar, Notes, Camera, Photos, or Settings.";
+      addMsg('ai',reply); speak(reply); return;
+    }
+    const reply=cmd.type==='text'?"Here's your message, ready to send — just pick who it goes to.":cmd.type==='call'?"Ready to call — tap to dial.":cmd.type==='email'?"Your email's drafted — tap to open Mail.":"Tap to open it.";
+    addMsg('ai',reply,cmd); speak(reply); return;
+  }
+  history.push({role:'user',content:text});
+  statusEl.textContent='thinking…';
+  try{
+    if(!sampleNs) sampleNs = await claude.use('sample');
+    if(!sampleNs){ addMsg('ai',"I can't reach my thinking engine in this preview — try opening the published link."); statusEl.textContent='online'; return; }
+    const res = await sampleNs([{role:'user',content: SYSTEM + "\n\nConversation so far:\n" + history.map(h=>h.role+": "+h.content).join("\n")}]);
+    const reply = res.text || "…";
+    history.push({role:'assistant',content:reply});
+    addMsg('ai',reply);
+    speak(reply);
+  }catch(e){
+    addMsg('ai',"Something glitched on my end — mind trying that again?");
+  }
+  statusEl.textContent='online';
+}
+
+sendBtn.onclick=()=>{ const t=input.value; input.value=''; ask(t); };
+input.addEventListener('keydown',e=>{ if(e.key==='Enter'){ const t=input.value; input.value=''; ask(t); }});
+
+let listening=false;
+micBtn.onclick=async ()=>{
+  if(!dictationNs){
+    try{ dictationNs = await claude.use('dictation'); }catch(e){}
+    if(!dictationNs){ hint.textContent="Voice input needs the published page, opened on this device."; return; }
+    dictationNs.onPartial(({text})=>{ input.value=text; });
+    dictationNs.onFinal(({text})=>{ input.value=text; ask(text); input.value=''; });
+    dictationNs.onState(({state})=>{
+      listening = state==='listening';
+      micBtn.classList.toggle('active',listening);
+      orb && orb.classList.toggle('listening',listening);
+      statusEl.textContent = listening?'listening…':'online';
+    });
+  }
+  if(listening){ await dictationNs.stop(); } else {
+    try{ await dictationNs.start(); }
+    catch(e){ hint.textContent="Mic access was declined — you can still type."; }
+  }
+};
+</script>
+</body>
+</html>

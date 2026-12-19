@@ -1,0 +1,92 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidMessage(data, userId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             data.role is string &&
+             (data.role == 'USER' || data.role == 'ASSISTANT') &&
+             data.text is string &&
+             data.text.size() >= 1 &&
+             data.text.size() <= 16000 &&
+             (!('modeLabel' in data) || (data.modeLabel is string && data.modeLabel.size() <= 64)) &&
+             data.createdAt is timestamp &&
+             data.createdAt <= request.time;
+    }
+
+    function isValidGameScore(data, userId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             data.bestScore is int &&
+             data.bestScore >= 0 &&
+             data.bestScore <= 1000000 &&
+             data.updatedAt is timestamp &&
+             data.updatedAt <= request.time;
+    }
+
+    match /users/{userId}/messages/{messageId} {
+      allow get: if isOwner(userId) && isValidId(messageId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(messageId) &&
+                       incoming().keys().hasAll(['userId', 'role', 'text', 'createdAt']) &&
+                       incoming().keys().hasOnly(['userId', 'role', 'text', 'modeLabel', 'createdAt']) &&
+                       isValidMessage(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(messageId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().role == existing().role &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidMessage(incoming(), userId) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['text', 'modeLabel']);
+
+      allow delete: if isOwner(userId) && isValidId(messageId);
+    }
+
+    match /users/{userId}/gameStats/{statId} {
+      allow get: if isOwner(userId) && isValidId(statId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(statId) &&
+                       incoming().keys().hasAll(['userId', 'bestScore', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'bestScore', 'updatedAt']) &&
+                       isValidGameScore(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(statId) &&
+                       incoming().userId == existing().userId &&
+                       isValidGameScore(incoming(), userId) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['bestScore', 'updatedAt']);
+
+      allow delete: if isOwner(userId) && isValidId(statId);
+    }
+  }
+}

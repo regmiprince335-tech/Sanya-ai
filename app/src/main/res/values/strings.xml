@@ -1,0 +1,36 @@
+<resources>
+    <string name="app_name">Sanya AI</string>
+    <string name="status_ready">NEURAL LINK READY</string>
+    <string name="status_listening">LISTENING…</string>
+    <string name="status_thinking">THINKING…</string>
+    <string name="status_speaking">SPEAKING…</string>
+    <string name="hero_headline">Hey, I\'m Sanya.</string>
+    <string name="hero_subtitle">Your personal neural companion.\nAsk me anything.</string>
+    <string name="input_placeholder">Ask Sanya anything…</string>
+    <string name="cd_new_chat">Start new chat</string>
+    <string name="cd_voice_mode">Toggle voice mode</string>
+    <string name="cd_mic_button">Speak to Sanya</string>
+    <string name="cd_mic_stop">Stop listening</string>
+    <string name="cd_send_button">Send message</string>
+    <string name="cd_replay_audio">Speak this message</string>
+    <string name="cd_sanya_orb">Sanya neural orb</string>
+    <string name="cd_dismiss_hint">Dismiss hint</string>
+    <string name="cd_voice_reply_toggle">Toggle spoken replies</string>
+    <string name="hint_mic_permission">Microphone access is needed for voice input. You can still type anytime.</string>
+    <string name="hint_speech_unavailable">Speech recognition isn\'t available on this device — you can still type to Sanya.</string>
+    <string name="hint_app_launch_failed">Couldn\'t launch that app on this device.</string>
+    <string name="card_fast_analysis_title">Fast Analysis</string>
+    <string name="card_fast_analysis_sub">Process complex data</string>
+    <string name="card_brainstorm_title">Brainstorm</string>
+    <string name="card_brainstorm_sub">Generate creative ideas</string>
+    <string name="card_code_build_title">Code &amp; Build</string>
+    <string name="card_code_build_sub">Write and debug scripts</string>
+    <string name="card_plan_research_title">Plan &amp; Research</string>
+    <string name="card_plan_research_sub">Explore and organize</string>
+    <string name="voice_replies_on">Voice replies on</string>
+    <string name="voice_replies_muted">Voice replies muted</string>
+    <string name="cd_studio_hub">Open Sanya Studio</string>
+    <string name="cd_attach_file">Attach file or audio</string>
+    <string name="cd_remove_attachment">Remove attachment</string>
+    <string name="cd_live_voice">Start live voice conversation</string>
+</resources>

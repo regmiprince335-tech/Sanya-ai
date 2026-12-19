@@ -1,0 +1,6 @@
+{
+  "name": "Sanya AI",
+  "description": "A voice-enabled AI companion with a glowing neural orb, spoken replies, and quick app launch actions.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

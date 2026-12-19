@@ -1,0 +1,65 @@
+{
+  "entities": {
+    "ChatMessageRecord": {
+      "title": "ChatMessageRecord",
+      "description": "A single persisted conversation message belonging to a signed-in Sanya AI user.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["USER", "ASSISTANT"],
+          "description": "Sender role."
+        },
+        "text": {
+          "type": "string",
+          "description": "Message body text."
+        },
+        "modeLabel": {
+          "type": "string",
+          "description": "Optional AI mode used for the reply."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written with FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["userId", "role", "text", "createdAt"]
+    },
+    "GameScoreRecord": {
+      "title": "GameScoreRecord",
+      "description": "Best score record for the Neural Pulse mini-game per user.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID."
+        },
+        "bestScore": {
+          "type": "integer",
+          "description": "Highest score achieved."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written with FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["userId", "bestScore", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/messages/{messageId}": {
+      "schema": { "$ref": "ChatMessageRecord" },
+      "description": "Per-user synced chat history for Sanya AI."
+    },
+    "/users/{userId}/gameStats/{statId}": {
+      "schema": { "$ref": "GameScoreRecord" },
+      "description": "Per-user best scores for built-in Sanya AI mini-games."
+    }
+  }
+}
