@@ -14,9 +14,12 @@ import com.example.data.SynthesizedAudio
 import com.example.model.AiMode
 import com.example.model.AttachedFile
 import com.example.model.ChatMessage
+import com.example.model.ImageAspectChoice
 import com.example.model.ImageGenState
+import com.example.model.LiveVoicePhase
 import com.example.model.MessageRole
 import com.example.model.SanyaUiState
+import com.example.model.SanyaVoicePreset
 import com.example.model.StudioSheet
 import com.example.model.TranslationResult
 import com.google.firebase.ai.type.Content
@@ -110,7 +113,22 @@ class SanyaViewModel(
     }
 
     suspend fun synthesizeHumanVoice(text: String): SynthesizedAudio? =
-        aiRepository.synthesizeSpeech(text)
+        aiRepository.synthesizeSpeech(text, _uiState.value.selectedVoice)
+
+    fun loadSavedVoice(voiceName: String?) {
+        val preset = SanyaVoicePreset.entries.firstOrNull { it.voiceId.equals(voiceName, ignoreCase = true) }
+            ?: SanyaVoicePreset.LEDA
+        _uiState.update { it.copy(selectedVoice = preset) }
+    }
+
+    fun selectVoice(voice: SanyaVoicePreset) {
+        _uiState.update {
+            it.copy(
+                selectedVoice = voice,
+                statusHint = "Voice changed to ${voice.label} (${voice.style})",
+            )
+        }
+    }
 
     fun onInputChanged(value: String) {
         _uiState.update { it.copy(inputText = value) }
@@ -221,21 +239,67 @@ class SanyaViewModel(
         }
     }
 
+    fun setInstalledAppsCount(count: Int) {
+        _uiState.update { it.copy(installedAppsCount = count) }
+    }
+
+    fun setImageAspect(aspect: ImageAspectChoice) {
+        _uiState.update { it.copy(imageAspect = aspect) }
+    }
+
+    fun resetImageGen() {
+        _uiState.update { it.copy(imageGenState = ImageGenState.Idle) }
+    }
+
+    fun stopGenerating() {
+        activeGenerationJob?.cancel()
+        activeGenerationJob = null
+        _uiState.update { state ->
+            state.copy(
+                isThinking = false,
+                messages = state.messages.map { msg ->
+                    if (msg.isStreaming) {
+                        msg.copy(
+                            isStreaming = false,
+                            text = if (msg.text.isBlank()) "Stopped." else msg.text,
+                        )
+                    } else {
+                        msg
+                    }
+                },
+                statusHint = "Stopped generating",
+            )
+        }
+    }
+
+    fun retryMessage(
+        messageId: String,
+        context: Context,
+        onSpeakReply: (String) -> Unit,
+    ) {
+        val target = _uiState.value.messages.firstOrNull { it.id == messageId } ?: return
+        val prompt = target.retryPrompt ?: return
+        _uiState.update { state ->
+            state.copy(messages = state.messages.filterNot { it.id == messageId })
+        }
+        sendMessage(context = context, rawText = prompt, onSpeakReply = onSpeakReply)
+    }
+
     fun generateAiImage(prompt: String) {
+        val aspect = _uiState.value.imageAspect
         viewModelScope.launch {
             _uiState.update { it.copy(imageGenState = ImageGenState.Loading) }
             try {
-                val bitmap = aiRepository.generateImage(prompt)
+                val bitmap = aiRepository.generateImage(prompt, aspect)
                 if (bitmap != null) {
                     _uiState.update {
                         it.copy(imageGenState = ImageGenState.Success(bitmap, prompt))
                     }
-                    // Also drop into chat thread so user keeps it visible
                     val imgMsg = ChatMessage(
                         id = UUID.randomUUID().toString(),
                         role = MessageRole.ASSISTANT,
                         text = "Here's your image for: \"$prompt\"",
-                        modeLabel = "Image",
+                        modeLabel = "Image ${aspect.label}",
                         generatedBitmap = bitmap,
                     )
                     _uiState.update { it.copy(messages = it.messages + imgMsg) }
@@ -255,7 +319,7 @@ class SanyaViewModel(
                 _uiState.update {
                     it.copy(
                         imageGenState = ImageGenState.Error(
-                            e.localizedMessage ?: "Image generation failed. Ensure Blaze billing is active on Firebase."
+                            formatAiError(e, "Image generation failed. Ensure Blaze billing is active on Firebase.")
                         )
                     )
                 }
@@ -304,17 +368,23 @@ class SanyaViewModel(
         liveVoiceJob = viewModelScope.launch {
             _uiState.update {
                 it.copy(
-                    liveVoiceStatus = "CONNECTING TO LIVE API…",
+                    liveVoicePhase = LiveVoicePhase.CONNECTING,
+                    liveVoiceStatus = "CONNECTING TO LIVE VOICE…",
                     liveUserTranscript = "",
                     liveSanyaTranscript = "",
                     isLiveSessionActive = true,
                 )
             }
             try {
-                val model = aiRepository.createLiveVoiceModel()
+                val model = aiRepository.createLiveVoiceModel(_uiState.value.selectedVoice)
                 val session = model.connect()
                 liveSession = session
-                _uiState.update { it.copy(liveVoiceStatus = "LIVE • SPEAK TO SANYA") }
+                _uiState.update {
+                    it.copy(
+                        liveVoicePhase = LiveVoicePhase.LIVE,
+                        liveVoiceStatus = "LIVE • SPEAK TO SANYA",
+                    )
+                }
                 session.startAudioConversation(
                     transcriptHandler = { input, output ->
                         val userText = input?.text.orEmpty()
@@ -328,6 +398,14 @@ class SanyaViewModel(
                     },
                     enableInterruptions = true,
                 )
+                // If session completes cleanly, return to idle state
+                _uiState.update {
+                    it.copy(
+                        isLiveSessionActive = false,
+                        liveVoicePhase = LiveVoicePhase.IDLE,
+                        liveVoiceStatus = "Tap to start",
+                    )
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -335,7 +413,8 @@ class SanyaViewModel(
                 _uiState.update {
                     it.copy(
                         isLiveSessionActive = false,
-                        liveVoiceStatus = e.localizedMessage ?: "Live API unavailable on this connection.",
+                        liveVoicePhase = LiveVoicePhase.ERROR,
+                        liveVoiceStatus = formatAiError(e, "Live API unavailable on this connection."),
                     )
                 }
             }
@@ -358,8 +437,18 @@ class SanyaViewModel(
         _uiState.update {
             it.copy(
                 isLiveSessionActive = false,
+                liveVoicePhase = LiveVoicePhase.IDLE,
                 liveVoiceStatus = "Tap to start",
             )
+        }
+    }
+
+    private fun formatAiError(e: Exception, fallback: String): String {
+        val raw = e.localizedMessage?.takeIf { it.isNotBlank() } ?: fallback
+        return if ("app check" in raw.lowercase()) {
+            "$raw\n(Check internet / Play Services and try again, or run via AI Studio.)"
+        } else {
+            raw
         }
     }
 
@@ -498,29 +587,49 @@ class SanyaViewModel(
                     updateAssistantError(
                         assistantMsgId,
                         "I didn't get a response back — mind trying that again?",
+                        retryPrompt = if (attachment == null) displayUserText else null,
                     )
                 }
             } catch (e: TimeoutCancellationException) {
                 Log.e(TAG, "Gemini reply timed out", e)
-                updateAssistantError(assistantMsgId, "That took too long on my end — please try again.")
+                updateAssistantError(
+                    assistantMsgId,
+                    "That took too long on my end — please try again.",
+                    retryPrompt = if (attachment == null) displayUserText else null,
+                )
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Gemini reply failed", e)
-                val friendlyError = e.localizedMessage?.takeIf { it.isNotBlank() }
-                    ?: "Something went wrong connecting to Sanya's engine. Please try again."
-                updateAssistantError(assistantMsgId, friendlyError)
+                val friendlyError = formatAiError(
+                    e,
+                    "Something went wrong connecting to Sanya's engine. Please try again.",
+                )
+                updateAssistantError(
+                    assistantMsgId,
+                    friendlyError,
+                    retryPrompt = if (attachment == null) displayUserText else null,
+                )
             }
         }
     }
 
-    private fun updateAssistantError(messageId: String, errorText: String) {
+    private fun updateAssistantError(
+        messageId: String,
+        errorText: String,
+        retryPrompt: String? = null,
+    ) {
         _uiState.update { state ->
             state.copy(
                 isThinking = false,
                 messages = state.messages.map { msg ->
                     if (msg.id == messageId) {
-                        msg.copy(text = errorText, isStreaming = false, isError = true)
+                        msg.copy(
+                            text = errorText,
+                            isStreaming = false,
+                            isError = true,
+                            retryPrompt = retryPrompt,
+                        )
                     } else {
                         msg
                     }

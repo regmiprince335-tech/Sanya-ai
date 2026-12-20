@@ -25,6 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Button
@@ -79,6 +80,7 @@ import kotlin.random.Random
 private enum class GamePhase {
     TITLE,
     PLAYING,
+    PAUSED,
     GAME_OVER,
 }
 
@@ -262,9 +264,10 @@ fun NeuralPulseGameOverlay(
                         color = TextPrimary,
                     )
                     Text(
-                        text = "SCORE $score  •  BEST ${maxOf(bestScore, score)}  •  x$combo",
-                        style = MaterialTheme.typography.labelMedium,
+                        text = "LVL ${1 + score / 150}  •  $score  •  BEST ${maxOf(bestScore, score)}  •  x$combo",
+                        style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 0.4.sp),
                         color = NeuralCyan,
+                        maxLines = 1,
                     )
                 }
 
@@ -279,7 +282,20 @@ fun NeuralPulseGameOverlay(
                     }
                 }
 
-                Spacer(modifier = Modifier.width(8.dp))
+                if (phase == GamePhase.PLAYING || phase == GamePhase.PAUSED) {
+                    IconButton(
+                        onClick = {
+                            phase = if (phase == GamePhase.PLAYING) GamePhase.PAUSED else GamePhase.PLAYING
+                        },
+                        modifier = Modifier.testTag("pause_game_button"),
+                    ) {
+                        Icon(
+                            imageVector = if (phase == GamePhase.PAUSED) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
+                            contentDescription = if (phase == GamePhase.PAUSED) "Resume game" else "Pause game",
+                            tint = NeuralCyan,
+                        )
+                    }
+                }
 
                 IconButton(onClick = { muted = !muted }) {
                     Icon(
@@ -289,7 +305,13 @@ fun NeuralPulseGameOverlay(
                     )
                 }
 
-                IconButton(onClick = onClose, modifier = Modifier.testTag("close_game_button")) {
+                IconButton(
+                    onClick = {
+                        if (score > bestScore) onScoreCommitted(score)
+                        onClose()
+                    },
+                    modifier = Modifier.testTag("close_game_button"),
+                ) {
                     Icon(
                         imageVector = Icons.Rounded.Close,
                         contentDescription = "Close game",
@@ -432,6 +454,47 @@ fun NeuralPulseGameOverlay(
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
                                         text = "Start",
+                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (phase == GamePhase.PAUSED) {
+                    Surface(
+                        shape = RoundedCornerShape(22.dp),
+                        color = PanelDark.copy(alpha = 0.94f),
+                        border = BorderStroke(1.dp, HairlineBorder),
+                        modifier = Modifier.padding(28.dp),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(26.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Text(
+                                text = "Paused",
+                                style = MaterialTheme.typography.headlineMedium,
+                                color = TextPrimary,
+                            )
+                            Spacer(modifier = Modifier.height(16.dp))
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(24.dp))
+                                    .background(Brush.linearGradient(listOf(NeuralViolet, NeuralCyan))),
+                            ) {
+                                Button(
+                                    onClick = { phase = GamePhase.PLAYING },
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = Color.Transparent,
+                                        contentColor = TextOnGradient,
+                                    ),
+                                ) {
+                                    Icon(Icons.Rounded.PlayArrow, contentDescription = null)
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "Resume",
                                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                     )
                                 }

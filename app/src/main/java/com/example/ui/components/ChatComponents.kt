@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import android.graphics.Bitmap
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -48,15 +49,19 @@ import androidx.compose.material.icons.rounded.AttachFile
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.CameraAlt
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.Message
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Shop
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.FilterChip
@@ -186,7 +191,10 @@ fun SanyaHeader(
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
                     text = statusText,
-                    style = MaterialTheme.typography.labelMedium,
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        letterSpacing = 0.6.sp,
+                        fontSize = 10.5.sp,
+                    ),
                     color = statusDotColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -259,7 +267,7 @@ fun AiModeSelectorRow(
             .fillMaxWidth()
             .horizontalScroll(rememberScrollState())
             .padding(horizontal = 16.dp, vertical = 2.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         AiMode.entries.forEach { mode ->
             val selected = mode == selectedMode
@@ -469,6 +477,10 @@ fun ChatMessageBubble(
     onActionClick: (PendingAppAction) -> Unit,
     onSourceClick: (SourceLink) -> Unit,
     onReplayAudio: (String) -> Unit,
+    onCopyText: (String) -> Unit,
+    onRetryMessage: (String) -> Unit,
+    onSaveImage: (Bitmap, String) -> Unit,
+    onShareImage: (Bitmap, String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val isUser = message.role == MessageRole.USER
@@ -587,6 +599,53 @@ fun ChatMessageBubble(
                                 .clip(RoundedCornerShape(14.dp))
                                 .border(1.dp, HairlineBright, RoundedCornerShape(14.dp)),
                         )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Surface(
+                                onClick = { onSaveImage(generatedBitmap, message.text) },
+                                shape = RoundedCornerShape(10.dp),
+                                color = PanelCard,
+                                border = BorderStroke(1.dp, HairlineBright),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Download,
+                                        contentDescription = stringResource(R.string.cd_save_image),
+                                        tint = NeuralCyan,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Save", style = MaterialTheme.typography.labelSmall, color = TextPrimary)
+                                }
+                            }
+                            Surface(
+                                onClick = { onShareImage(generatedBitmap, message.text) },
+                                shape = RoundedCornerShape(10.dp),
+                                color = PanelCard,
+                                border = BorderStroke(1.dp, HairlineBright),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Share,
+                                        contentDescription = stringResource(R.string.cd_share_image),
+                                        tint = NeuralViolet,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Share", style = MaterialTheme.typography.labelSmall, color = TextPrimary)
+                                }
+                            }
+                        }
                     }
 
                     // Grounding sources from Google Search / Google Maps
@@ -650,7 +709,37 @@ fun ChatMessageBubble(
                         }
                     }
 
-                    // Mode tag + subtle audio replay button on completed AI messages
+                    // One-tap Retry button on error bubbles
+                    if (message.isError && !message.retryPrompt.isNullOrBlank()) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Surface(
+                            onClick = { onRetryMessage(message.id) },
+                            shape = RoundedCornerShape(12.dp),
+                            color = ErrorSurface,
+                            border = BorderStroke(1.dp, ErrorRed.copy(alpha = 0.6f)),
+                            modifier = Modifier.testTag("retry_message_button"),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Refresh,
+                                    contentDescription = stringResource(R.string.cd_retry_message),
+                                    tint = ErrorRed,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "Retry",
+                                    style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 0.3.sp),
+                                    color = ErrorRed,
+                                )
+                            }
+                        }
+                    }
+
+                    // Mode tag + copy & audio replay buttons on completed AI messages
                     if (!message.isStreaming && !message.isError && message.text.isNotBlank()) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -666,16 +755,29 @@ fun ChatMessageBubble(
                             } else {
                                 Spacer(modifier = Modifier.width(1.dp))
                             }
-                            IconButton(
-                                onClick = { onReplayAudio(message.text) },
-                                modifier = Modifier.testTag("replay_audio_button"),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Rounded.VolumeUp,
-                                    contentDescription = stringResource(R.string.cd_replay_audio),
-                                    tint = NeuralCyan.copy(alpha = 0.78f),
-                                    modifier = Modifier.size(18.dp),
-                                )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                IconButton(
+                                    onClick = { onCopyText(message.text) },
+                                    modifier = Modifier.testTag("copy_message_button"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.ContentCopy,
+                                        contentDescription = stringResource(R.string.cd_copy_text),
+                                        tint = TextSecondary,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { onReplayAudio(message.text) },
+                                    modifier = Modifier.testTag("replay_audio_button"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Rounded.VolumeUp,
+                                        contentDescription = stringResource(R.string.cd_replay_audio),
+                                        tint = NeuralCyan.copy(alpha = 0.78f),
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
                             }
                         }
                     }
@@ -887,6 +989,7 @@ fun SanyaComposerBar(
     onClearAttachment: () -> Unit,
     onMicClick: () -> Unit,
     onSendClick: () -> Unit,
+    onStopClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val pillShape = RoundedCornerShape(28.dp)
@@ -1036,22 +1139,27 @@ fun SanyaComposerBar(
 
                 IconButton(
                     onClick = {
-                        if (canSend) onSendClick()
+                        when {
+                            isThinking -> onStopClick()
+                            canSend -> onSendClick()
+                        }
                     },
-                    enabled = canSend,
-                    modifier = Modifier.testTag("send_button"),
+                    enabled = isThinking || canSend,
+                    modifier = Modifier.testTag(if (isThinking) "stop_button" else "send_button"),
                 ) {
                     Box(
                         modifier = Modifier
                             .size(38.dp)
                             .clip(CircleShape)
                             .background(
-                                brush = if (canSend) {
-                                    Brush.linearGradient(
+                                brush = when {
+                                    isThinking -> Brush.linearGradient(
+                                        colors = listOf(ErrorRed, ErrorRed.copy(alpha = 0.85f)),
+                                    )
+                                    canSend -> Brush.linearGradient(
                                         colors = listOf(NeuralSky, NeuralIndigo, NeuralPurple),
                                     )
-                                } else {
-                                    Brush.linearGradient(
+                                    else -> Brush.linearGradient(
                                         colors = listOf(
                                             NeuralSky.copy(alpha = 0.55f),
                                             NeuralPurple.copy(alpha = 0.55f),
@@ -1062,12 +1170,14 @@ fun SanyaComposerBar(
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.ArrowUpward,
-                            contentDescription = stringResource(R.string.cd_send_button),
-                            tint = if (canSend) {
-                                TextPrimary
-                            } else {
-                                TextPrimary.copy(alpha = 0.65f)
+                            imageVector = if (isThinking) Icons.Rounded.Stop else Icons.Rounded.ArrowUpward,
+                            contentDescription = stringResource(
+                                if (isThinking) R.string.cd_stop_generating else R.string.cd_send_button
+                            ),
+                            tint = when {
+                                isThinking -> Color.White
+                                canSend -> TextPrimary
+                                else -> TextPrimary.copy(alpha = 0.65f)
                             },
                             modifier = Modifier.size(20.dp),
                         )

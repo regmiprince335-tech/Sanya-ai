@@ -87,7 +87,32 @@ object AppActionParser {
     )
 
     private val OPEN_APP_REGEX = Regex(
-        """^(?:hey\s+sanya[,.\s]+|sanya[,.\s]+)?(?:can\s+you\s+|could\s+you\s+|please\s+)?(?:open|launch|start|run)\s+(?:the\s+)?(?:app\s+)?(.+?)(?:\s+app)?[.!?]*$""",
+        """^(?:hey\s+sanya[,.\s]+|sanya[,.\s]+)?(?:can\s+you\s+|could\s+you\s+|please\s+)?(?:open|launch|start|run)\s+(?:the\s+|my\s+)?(?:app\s+)?(.+?)(?:\s+app)?[.!?]*$""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    private val SET_ALARM_REGEX = Regex(
+        """^(?:hey\s+sanya[,.\s]+|sanya[,.\s]+)?(?:please\s+)?set\s+(?:an\s+)?alarm\s+(?:for\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)?[.!?]*$""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    private val SET_TIMER_REGEX = Regex(
+        """^(?:hey\s+sanya[,.\s]+|sanya[,.\s]+)?(?:please\s+)?set\s+(?:a\s+)?timer\s+(?:for\s+)?(\d+)\s*(second|seconds|sec|secs|minute|minutes|min|mins|hour|hours|hr|hrs)[.!?]*$""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    private val PLAY_MEDIA_REGEX = Regex(
+        """^(?:hey\s+sanya[,.\s]+|sanya[,.\s]+)?(?:please\s+)?play\s+(.+?)(?:\s+on\s+(spotify|youtube|youtube music))?[.!?]*$""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    private val SELFIE_REGEX = Regex(
+        """^(?:hey\s+sanya[,.\s]+|sanya[,.\s]+)?(?:please\s+)?(?:take\s+a\s+selfie|open\s+selfie\s+camera|record\s+(?:a\s+)?video)[.!?]*$""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    private val LIST_APPS_REGEX = Regex(
+        """^(?:hey\s+sanya[,.\s]+|sanya[,.\s]+)?(?:show|list|what)\s+(?:my\s+)?(?:installed\s+|available\s+)?apps[.!?]*$""",
         RegexOption.IGNORE_CASE,
     )
 
@@ -129,6 +154,111 @@ object AppActionParser {
     fun parse(context: Context, rawInput: String): ParsedActionResult? {
         val text = rawInput.trim()
         if (text.isEmpty()) return null
+
+        // 0a. Set Alarm
+        SET_ALARM_REGEX.matchEntire(text)?.let { match ->
+            var hour = match.groupValues[1].toIntOrNull() ?: return@let
+            val minute = match.groupValues[2].toIntOrNull() ?: 0
+            val amPm = match.groupValues[3].lowercase(Locale.ROOT)
+            if (amPm == "pm" && hour in 1..11) hour += 12
+            if (amPm == "am" && hour == 12) hour = 0
+            if (hour !in 0..23 || minute !in 0..59) return@let
+            val display = String.format(Locale.US, "%02d:%02d", hour, minute)
+            val intent = Intent(AlarmClock.ACTION_SET_ALARM).apply {
+                putExtra(AlarmClock.EXTRA_HOUR, hour)
+                putExtra(AlarmClock.EXTRA_MINUTES, minute)
+                putExtra(AlarmClock.EXTRA_MESSAGE, "Sanya Reminder")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            return ParsedActionResult(
+                reply = "Alarm for $display is ready! Tap below to confirm it in your Clock app.",
+                action = PendingAppAction(
+                    label = "Set Alarm for $display",
+                    subtitle = "Opens Clock app",
+                    intent = intent,
+                    iconType = ActionIconType.APP,
+                ),
+            )
+        }
+
+        // 0b. Set Timer
+        SET_TIMER_REGEX.matchEntire(text)?.let { match ->
+            val value = match.groupValues[1].toIntOrNull() ?: return@let
+            val unit = match.groupValues[2].lowercase(Locale.ROOT)
+            val seconds = when {
+                unit.startsWith("h") -> value * 3600
+                unit.startsWith("m") -> value * 60
+                else -> value
+            }.coerceIn(1, 86_400)
+            val intent = Intent(AlarmClock.ACTION_SET_TIMER).apply {
+                putExtra(AlarmClock.EXTRA_LENGTH, seconds)
+                putExtra(AlarmClock.EXTRA_MESSAGE, "Sanya Timer")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            return ParsedActionResult(
+                reply = "Timer for $value $unit is queued up — tap below to start it in Clock.",
+                action = PendingAppAction(
+                    label = "Start $value $unit Timer",
+                    subtitle = "Opens Clock app",
+                    intent = intent,
+                    iconType = ActionIconType.APP,
+                ),
+            )
+        }
+
+        // 0c. Play music/video
+        PLAY_MEDIA_REGEX.matchEntire(text)?.let { match ->
+            val query = match.groupValues[1].trim()
+            val platform = match.groupValues[2].lowercase(Locale.ROOT)
+            if (query.lowercase(Locale.ROOT) in setOf("a game", "game", "neural pulse")) return@let
+            val encoded = URLEncoder.encode(query, "UTF-8")
+            val (label, url) = if (platform == "spotify") {
+                "Play on Spotify" to "https://open.spotify.com/search/$encoded"
+            } else {
+                "Play on YouTube" to "https://www.youtube.com/results?search_query=$encoded"
+            }
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            return ParsedActionResult(
+                reply = "Queued up \"$query\"! Tap below to open it.",
+                action = PendingAppAction(
+                    label = label,
+                    subtitle = query,
+                    intent = intent,
+                    iconType = ActionIconType.SEARCH,
+                ),
+            )
+        }
+
+        // 0d. Selfie / Video camera
+        if (SELFIE_REGEX.matches(text)) {
+            val isVideo = "video" in text.lowercase(Locale.ROOT)
+            val intent = Intent(
+                if (isVideo) MediaStore.INTENT_ACTION_VIDEO_CAMERA else MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA
+            ).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            return ParsedActionResult(
+                reply = if (isVideo) "Tap below to open your video camera!" else "Say cheese! Tap below to open your camera.",
+                action = PendingAppAction(
+                    label = if (isVideo) "Open Video Camera" else "Open Camera",
+                    intent = intent,
+                    iconType = ActionIconType.CAMERA,
+                ),
+            )
+        }
+
+        // 0e. List installed apps preview
+        if (LIST_APPS_REGEX.matches(text)) {
+            val apps = getAvailableAppsPreview(context, limit = 16)
+            val reply = if (apps.isNotEmpty()) {
+                "Here are some apps on your phone: ${apps.joinToString(", ")}. Just say \"open [app name]\" anytime!"
+            } else {
+                "I can open installed apps — just say \"open WhatsApp\", \"open YouTube\", or any app name!"
+            }
+            return ParsedActionResult(reply = reply, action = null)
+        }
 
         // 1. Text / SMS command
         TEXT_REGEX.matchEntire(text)?.let { match ->
@@ -346,6 +476,45 @@ object AppActionParser {
                     reply = "Tap below to open Bluetooth Settings.",
                     action = PendingAppAction(
                         label = "Open Bluetooth Settings",
+                        intent = intent,
+                        iconType = ActionIconType.SETTINGS,
+                    ),
+                )
+            }
+            "display", "display settings", "brightness" -> {
+                val intent = Intent(Settings.ACTION_DISPLAY_SETTINGS).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                return ParsedActionResult(
+                    reply = "Tap below to open Display Settings.",
+                    action = PendingAppAction(
+                        label = "Open Display Settings",
+                        intent = intent,
+                        iconType = ActionIconType.SETTINGS,
+                    ),
+                )
+            }
+            "sound", "sound settings", "volume" -> {
+                val intent = Intent(Settings.ACTION_SOUND_SETTINGS).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                return ParsedActionResult(
+                    reply = "Tap below to open Sound Settings.",
+                    action = PendingAppAction(
+                        label = "Open Sound Settings",
+                        intent = intent,
+                        iconType = ActionIconType.SETTINGS,
+                    ),
+                )
+            }
+            "battery", "battery settings" -> {
+                val intent = Intent(Settings.ACTION_BATTERY_SAVER_SETTINGS).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                return ParsedActionResult(
+                    reply = "Tap below to open Battery Saver Settings.",
+                    action = PendingAppAction(
+                        label = "Open Battery Settings",
                         intent = intent,
                         iconType = ActionIconType.SETTINGS,
                     ),

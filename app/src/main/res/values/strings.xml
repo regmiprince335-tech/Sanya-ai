@@ -1,6 +1,6 @@
 <resources>
     <string name="app_name">Sanya AI</string>
-    <string name="status_ready">NEURAL LINK READY</string>
+    <string name="status_ready">READY</string>
     <string name="status_listening">LISTENING…</string>
     <string name="status_thinking">THINKING…</string>
     <string name="status_speaking">SPEAKING…</string>
@@ -12,10 +12,16 @@
     <string name="cd_mic_button">Speak to Sanya</string>
     <string name="cd_mic_stop">Stop listening</string>
     <string name="cd_send_button">Send message</string>
+    <string name="cd_stop_generating">Stop generating</string>
     <string name="cd_replay_audio">Speak this message</string>
+    <string name="cd_copy_text">Copy message</string>
+    <string name="cd_retry_message">Retry message</string>
+    <string name="cd_save_image">Save image to gallery</string>
+    <string name="cd_share_image">Share image</string>
     <string name="cd_sanya_orb">Sanya neural orb</string>
     <string name="cd_dismiss_hint">Dismiss hint</string>
     <string name="cd_voice_reply_toggle">Toggle spoken replies</string>
+    <string name="cd_scroll_bottom">Jump to latest message</string>
     <string name="hint_mic_permission">Microphone access is needed for voice input. You can still type anytime.</string>
     <string name="hint_speech_unavailable">Speech recognition isn\'t available on this device — you can still type to Sanya.</string>
     <string name="hint_app_launch_failed">Couldn\'t launch that app on this device.</string>

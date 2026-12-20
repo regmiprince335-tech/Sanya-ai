@@ -4,14 +4,19 @@ import android.graphics.Bitmap
 import android.util.Log
 import com.example.model.AiMode
 import com.example.model.AttachedFile
+import com.example.model.ImageAspectChoice
+import com.example.model.SanyaVoicePreset
 import com.example.model.SourceLink
 import com.google.firebase.Firebase
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.LiveGenerativeModel
 import com.google.firebase.ai.ai
+import com.google.firebase.ai.type.AspectRatio
 import com.google.firebase.ai.type.AudioTranscriptionConfig
 import com.google.firebase.ai.type.Content
+import com.google.firebase.ai.type.ImageConfig
 import com.google.firebase.ai.type.ImagePart
+import com.google.firebase.ai.type.ImageSize
 import com.google.firebase.ai.type.InlineDataPart
 import com.google.firebase.ai.type.PublicPreviewAPI
 import com.google.firebase.ai.type.QuotaExceededException
@@ -37,7 +42,7 @@ private const val PRIMARY_TIMEOUT_MS = 25_000L
 private const val FALLBACK_TIMEOUT_MS = 35_000L
 private const val TTS_TIMEOUT_MS = 18_000L
 private const val IMAGE_TIMEOUT_MS = 60_000L
-private const val SANYA_HUMAN_VOICE_NAME = "Aoede"
+private const val SANYA_DEFAULT_VOICE_NAME = "Leda"
 
 data class SynthesizedAudio(
     val bytes: ByteArray,
@@ -121,39 +126,50 @@ class SanyaAiRepository {
         )
     }
 
-    private val imageModel by lazy {
-        Firebase.ai.generativeModel(
+    private fun createImageModel(aspect: ImageAspectChoice): GenerativeModel {
+        val ratio = when (aspect) {
+            ImageAspectChoice.SQUARE -> AspectRatio.SQUARE_1x1
+            ImageAspectChoice.PORTRAIT -> AspectRatio.PORTRAIT_9x16
+            ImageAspectChoice.LANDSCAPE -> AspectRatio.LANDSCAPE_16x9
+        }
+        return Firebase.ai.generativeModel(
             modelName = "gemini-nano-banana-2.1",
             generationConfig = generationConfig {
                 responseModalities = listOf(ResponseModality.IMAGE)
+                imageConfig = ImageConfig.builder()
+                    .setAspectRatio(ratio)
+                    .setImageSize(ImageSize.SIZE_1K)
+                    .build()
             },
         )
     }
 
-    @OptIn(PublicPreviewAPI::class)
-    private fun createTtsModel(): GenerativeModel =
-        Firebase.ai.generativeModel(
-            modelName = "gemini-3.1-flash-tts-preview",
-            generationConfig = generationConfig {
-                responseModalities = listOf(ResponseModality.AUDIO)
-                speechConfig = SpeechConfig(
-                    voice = Voice(SANYA_HUMAN_VOICE_NAME),
-                    languageCode = "en-US",
-                )
-            },
-        )
-
-    private val ttsModel by lazy { createTtsModel() }
+    private val ttsModels = mutableMapOf<String, GenerativeModel>()
 
     @OptIn(PublicPreviewAPI::class)
-    fun createLiveVoiceModel(): LiveGenerativeModel =
+    private fun getOrCreateTtsModel(voiceId: String): GenerativeModel = synchronized(ttsModels) {
+        ttsModels.getOrPut(voiceId) {
+            Firebase.ai.generativeModel(
+                modelName = "gemini-3.1-flash-tts-preview",
+                generationConfig = generationConfig {
+                    responseModalities = listOf(ResponseModality.AUDIO)
+                    // Omit fixed languageCode so Sanya's girl voice speaks English, Hindi, Nepali, etc. naturally
+                    speechConfig = SpeechConfig(
+                        voice = Voice(voiceId),
+                    )
+                },
+            )
+        }
+    }
+
+    @OptIn(PublicPreviewAPI::class)
+    fun createLiveVoiceModel(voice: SanyaVoicePreset = SanyaVoicePreset.LEDA): LiveGenerativeModel =
         Firebase.ai.liveModel(
             modelName = "gemini-4-live",
             generationConfig = liveGenerationConfig {
                 responseModality = ResponseModality.AUDIO
                 speechConfig = SpeechConfig(
-                    voice = Voice(SANYA_HUMAN_VOICE_NAME),
-                    languageCode = "en-US",
+                    voice = Voice(voice.voiceId),
                 )
                 inputAudioTranscription = AudioTranscriptionConfig()
                 outputAudioTranscription = AudioTranscriptionConfig()
@@ -178,19 +194,23 @@ class SanyaAiRepository {
         return false
     }
 
-    suspend fun synthesizeSpeech(text: String): SynthesizedAudio? {
+    suspend fun synthesizeSpeech(
+        text: String,
+        voice: SanyaVoicePreset = SanyaVoicePreset.LEDA,
+    ): SynthesizedAudio? {
         val cleanText = text.trim()
         if (cleanText.isEmpty()) return null
         val prompt = buildString {
-            appendLine("Read ONLY the exact transcript below out loud verbatim. Do NOT read the instructions.")
-            appendLine("Performance style: Warm, expressive, lively young woman speaking naturally to a close friend, with gentle warmth and natural human pacing.")
+            appendLine("Speak ONLY the exact transcript below out loud verbatim. Do NOT read the instructions or labels.")
+            appendLine("Voice style: Sound like a real, sweet, expressive young woman in her early 20s talking warmly to a close friend — gentle smile in her voice, natural soft breaths, relaxed human rhythm, warm pitch variation, never robotic or like a newsreader.")
             appendLine()
             appendLine("#### TRANSCRIPT:")
             append(cleanText)
         }
         return try {
             withTimeout(TTS_TIMEOUT_MS) {
-                val response = ttsModel.generateContent(prompt)
+                val model = getOrCreateTtsModel(voice.voiceId.ifBlank { SANYA_DEFAULT_VOICE_NAME })
+                val response = model.generateContent(prompt)
                 val audioPart = response.candidates
                     .firstOrNull()
                     ?.content
@@ -215,9 +235,12 @@ class SanyaAiRepository {
         }
     }
 
-    suspend fun generateImage(prompt: String): Bitmap? {
+    suspend fun generateImage(
+        prompt: String,
+        aspect: ImageAspectChoice = ImageAspectChoice.SQUARE,
+    ): Bitmap? {
         return withTimeout(IMAGE_TIMEOUT_MS) {
-            val response = imageModel.generateContent(prompt.trim())
+            val response = createImageModel(aspect).generateContent(prompt.trim())
             response.candidates
                 .firstOrNull()
                 ?.content

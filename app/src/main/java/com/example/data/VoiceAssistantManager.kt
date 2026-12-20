@@ -47,6 +47,7 @@ class VoiceAssistantManager(
 
     private var speechRecognizer: SpeechRecognizer? = null
     private var textToSpeech: TextToSpeech? = null
+    private var preferredEnglishFemaleVoice: AndroidTtsVoice? = null
     private var isTtsReady = false
     private var isListening = false
 
@@ -57,7 +58,17 @@ class VoiceAssistantManager(
     private var activeMediaPlayer: MediaPlayer? = null
 
     init {
+        cleanupOrphanedTempAudio()
         initTextToSpeech()
+    }
+
+    private fun cleanupOrphanedTempAudio() {
+        try {
+            appContext.cacheDir.listFiles { file ->
+                file.name.startsWith("sanya_voice_")
+            }?.forEach { it.delete() }
+        } catch (_: Exception) {
+        }
     }
 
     private fun initTextToSpeech() {
@@ -65,10 +76,15 @@ class VoiceAssistantManager(
             textToSpeech = TextToSpeech(appContext) { status ->
                 if (status == TextToSpeech.SUCCESS) {
                     val tts = textToSpeech ?: return@TextToSpeech
-                    tts.language = Locale.US
-                    selectBestHumanFemaleVoice(tts)
-                    tts.setSpeechRate(0.98f)
-                    tts.setPitch(1.05f)
+                    preferredEnglishFemaleVoice = findBestFemaleVoice(tts, Locale.US)
+                    val chosen = preferredEnglishFemaleVoice
+                    if (chosen != null) {
+                        tts.voice = chosen
+                    } else {
+                        tts.language = Locale.US
+                    }
+                    tts.setSpeechRate(0.97f)
+                    tts.setPitch(1.09f)
                     tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                         override fun onStart(utteranceId: String?) {
                             mainHandler.post { onSpeakingChanged(true) }
@@ -97,46 +113,59 @@ class VoiceAssistantManager(
         }
     }
 
-    private fun selectBestHumanFemaleVoice(tts: TextToSpeech) {
-        try {
-            val voices = tts.voices ?: return
-            val englishVoices = voices.filter { it.locale.language.equals("en", ignoreCase = true) }
-            if (englishVoices.isEmpty()) return
+    private fun findBestFemaleVoice(tts: TextToSpeech, targetLocale: Locale): AndroidTtsVoice? {
+        return try {
+            val voices = tts.voices ?: return null
+            val matchingLang = voices.filter {
+                it.locale.language.equals(targetLocale.language, ignoreCase = true)
+            }
+            val candidates = if (matchingLang.isNotEmpty()) matchingLang else {
+                voices.filter { it.locale.language.equals("en", ignoreCase = true) }
+            }
+            if (candidates.isEmpty()) return null
 
-            // Score voices so natural/high-quality female neural voices win over robotic local voices
+            val femaleTokens = listOf(
+                "female", "sfg", "tpf", "iob", "tpc", "gba", "fis",
+                "hia", "hie", "ena", "enc", "ene", "samantha", "aria",
+                "jenny", "karen", "moira", "ava", "emma", "sarah", "olivia",
+                "priya", "neerja", "aditi", "swara", "raveena", "lekha",
+                "en-us-x-sfg", "en-us-x-tpf", "en-us-x-iob", "en-in-x-ene", "en-gb-x-gba",
+            )
+            val maleTokens = listOf(
+                "-male", "_male", "tpd", "iom", "iol", "gbd", "hib", "hid",
+                "rjs", "sfd", "end", "iog", "gbb", "en-us-x-tpd", "en-us-x-iom",
+            )
+
             fun voiceScore(voice: AndroidTtsVoice): Int {
                 val name = voice.name.lowercase(Locale.ROOT)
                 var score = 0
-                if (voice.locale == Locale.US) score += 15
-                else if (voice.locale.country.equals("GB", true) || voice.locale.country.equals("IN", true)) {
+                if (voice.locale.country.equals(targetLocale.country, ignoreCase = true)) score += 18
+                else if (voice.locale == Locale.US) score += 12
+                else if (voice.locale.country.equals("IN", true) || voice.locale.country.equals("GB", true)) {
                     score += 8
                 }
-                if (voice.quality >= AndroidTtsVoice.QUALITY_VERY_HIGH) score += 40
-                else if (voice.quality >= AndroidTtsVoice.QUALITY_HIGH) score += 25
+                if (voice.quality >= AndroidTtsVoice.QUALITY_VERY_HIGH) score += 45
+                else if (voice.quality >= AndroidTtsVoice.QUALITY_HIGH) score += 28
                 else if (voice.quality >= AndroidTtsVoice.QUALITY_NORMAL) score += 10
-                if (voice.isNetworkConnectionRequired) score += 12 // Google neural network voices sound much more human
+                if (voice.isNetworkConnectionRequired) score += 16
+                if ("neural" in name || "wavenet" in name) score += 18
 
-                val femaleTokens = listOf(
-                    "female", "sfg", "tpf", "iob", "iom", "tpc", "gba", "fis",
-                    "samantha", "aria", "jenny", "karen", "moira", "ava", "emma", "sarah", "olivia", "en-us-x-sfg",
-                )
-                if (femaleTokens.any { it in name }) score += 50
-                if ("male" in name && "female" !in name) score -= 80
+                if (femaleTokens.any { it in name }) score += 60
+                if (maleTokens.any { it in name } || ("male" in name && "female" !in name)) score -= 120
                 if ("local" in name) score -= 5
                 return score
             }
 
-            val bestVoice = englishVoices.maxByOrNull { voiceScore(it) }
-            if (bestVoice != null) {
-                tts.voice = bestVoice
-                Log.d(TAG, "Selected fallback TTS voice: ${bestVoice.name} (q=${bestVoice.quality})")
+            candidates.maxByOrNull { voiceScore(it) }?.also {
+                Log.d(TAG, "Selected fallback female TTS voice: ${it.name} (q=${it.quality}, loc=${it.locale})")
             }
         } catch (e: Exception) {
-            Log.w(TAG, "Could not select preferred voice", e)
+            Log.w(TAG, "Could not select preferred female voice", e)
+            null
         }
     }
 
-    fun speak(text: String) {
+    fun speak(text: String, locale: Locale = Locale.US) {
         val cleanText = text
             .replace(Regex("[*_`#]+"), "")
             .replace(Regex("\\s+"), " ")
@@ -166,7 +195,7 @@ class VoiceAssistantManager(
 
             if (isActive) {
                 withContext(Dispatchers.Main) {
-                    speakWithDeviceTts(cleanText)
+                    speakWithDeviceTts(cleanText, locale)
                 }
             }
         }
@@ -215,6 +244,10 @@ class VoiceAssistantManager(
                     .setBufferSizeInBytes(minBufSize)
                     .setTransferMode(AudioTrack.MODE_STREAM)
                     .build()
+                if (track.state != AudioTrack.STATE_INITIALIZED) {
+                    Log.w(TAG, "AudioTrack failed to initialize for rate=$sampleRate")
+                    return@withContext false
+                }
                 activeAudioTrack = track
                 track.play()
 
@@ -306,14 +339,31 @@ class VoiceAssistantManager(
             }
         }
 
-    private fun speakWithDeviceTts(cleanText: String) {
-        if (!isTtsReady) {
+    private fun speakWithDeviceTts(cleanText: String, locale: Locale = Locale.US) {
+        val tts = textToSpeech
+        if (!isTtsReady || tts == null) {
             onSpeakingChanged(false)
             return
         }
         try {
+            // Setting tts.language resets tts.voice to a possibly robotic/male default, so always pick a female Voice first.
+            val targetVoice = if (locale.language.equals(Locale.US.language, ignoreCase = true)) {
+                preferredEnglishFemaleVoice ?: findBestFemaleVoice(tts, Locale.US)
+            } else {
+                findBestFemaleVoice(tts, locale)
+            }
+            if (targetVoice != null) {
+                tts.voice = targetVoice
+            } else if (!locale.language.equals(Locale.US.language, ignoreCase = true)) {
+                val res = tts.setLanguage(locale)
+                if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
+                    preferredEnglishFemaleVoice?.let { tts.voice = it } ?: run { tts.language = Locale.US }
+                }
+            }
+            tts.setSpeechRate(0.97f)
+            tts.setPitch(1.09f)
             val utteranceId = UUID.randomUUID().toString()
-            textToSpeech?.speak(cleanText, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
+            tts.speak(cleanText, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
         } catch (e: Exception) {
             Log.e(TAG, "Fallback TTS speak failed", e)
             onSpeakingChanged(false)
